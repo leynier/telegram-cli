@@ -164,7 +164,6 @@ async def test_tunnel_timeout_kills_stubborn_process(monkeypatch: pytest.MonkeyP
 
 async def test_tunnel_stop_tolerates_exited_process(monkeypatch: pytest.MonkeyPatch) -> None:
     process = FakeProcess(lookup_error=True)
-    install(monkeypatch, process)
     tunnel = NetbirdTunnel(8765, "clitg-demo")
     tunnel.process = cast(Any, process)
     monkeypatch.setattr(tunnels.asyncio, "wait_for", _short_wait_for)

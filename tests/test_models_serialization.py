@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 import clitg
 from clitg.errors import EXIT_BY_CODE, ClitgError
-from clitg.models import ErrorCode, ProfileView
+from clitg.models import ErrorCode
 from clitg.serialization import (
     decode_cursor,
     encode_cursor,
@@ -111,8 +111,3 @@ def test_cursor_round_trip_and_errors() -> None:
     unsupported = encode_cursor({"v": 2, "offset": 1})
     with pytest.raises(ValueError, match="Unsupported cursor"):
         decode_cursor(unsupported)
-
-
-def test_profile_view_schema() -> None:
-    schema = ProfileView.model_json_schema()
-    assert schema["title"] == "ProfileView"

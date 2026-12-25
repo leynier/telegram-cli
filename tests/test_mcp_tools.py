@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import sys
-from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 import pytest
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, ToolAnnotations
+from mcp_fakes import FakeRunner
 
 import clitg.mcp_tools as mcp_tools
 from clitg.errors import ClitgError
@@ -155,29 +154,6 @@ def test_flags_and_results() -> None:
             validate_run_args(bad)
 
 
-class FakeRunner(CliRunner):
-    def __init__(self) -> None:
-        super().__init__("demo")
-        self.calls: list[dict[str, Any]] = []
-        self.response: Any = {"ok": True, "data": {"value": 1}}
-        self.error: ClitgError | None = None
-
-    async def run(
-        self,
-        args: Sequence[str],
-        *,
-        stdin: str | None = None,
-        output: Literal["json", "jsonl"] = "json",
-        timeout_seconds: int | None = None,
-    ) -> Any:
-        self.calls.append(
-            {"args": list(args), "stdin": stdin, "output": output, "timeout": timeout_seconds}
-        )
-        if self.error is not None:
-            raise self.error
-        return self.response
-
-
 @pytest.fixture
 def tools() -> tuple[MCPServer, FakeRunner]:
     server = MCPServer("test")
@@ -314,5 +290,4 @@ async def test_clitg_run(tools: tuple[MCPServer, FakeRunner]) -> None:
     }
     with pytest.raises(ToolError, match="mcp command group"):
         await server.call_tool("clitg_run", {"args": ["mcp", "serve"]})
-    payload = json.loads(json.dumps(fake.calls))
-    assert len(payload) == 1
+    assert len(fake.calls) == 1

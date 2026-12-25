@@ -28,7 +28,6 @@ from clitg.storage import Paths
 class FakeCodec:
     def __init__(self) -> None:
         self.selected_risk = "read"
-        self.built: list[tuple[str, dict[str, Any], bool]] = []
 
     async def build(
         self,
@@ -38,7 +37,6 @@ class FakeCodec:
         *,
         resolve: bool,
     ) -> object:
-        self.built.append((method, params, resolve))
         return object()
 
     def risk(self, method: str) -> str:
@@ -273,7 +271,6 @@ async def test_telegram_error_translation(service: ClitgService) -> None:
 
 @pytest.mark.asyncio
 async def test_auth_flow(service: ClitgService) -> None:
-    service.profiles.resolve().phone = None
     with pytest.raises(ClitgError, match="phone"):
         await service.request_code(None, None)
     requested = await service.request_code(None, "+1")
@@ -298,6 +295,8 @@ async def test_dialog_contacts_and_messages(service: ClitgService) -> None:
         None, query="x", cursor=dialogs.next_cursor, limit=1, include_raw=True
     )
     assert page.next_cursor
+    fake = cast(Any, service.telegram)
+    assert [call[2]["offset"] for call in fake.calls if call[0] == "dialogs"] == [0, 2]
     assert (await service.peer(None, "me", include_raw=True)).data["id"] == 1
     contacts = (await service.contacts(None, None)).items
     assert contacts is not None and len(contacts) == 2
@@ -325,6 +324,8 @@ async def test_dialog_contacts_and_messages(service: ClitgService) -> None:
             include_raw=True,
         )
     ).items
+    first, second = [call[2]["offset_id"] for call in fake.calls if call[0] == "messages"]
+    assert first == 0 and second != 0
     assert (await service.get_message(None, "me", 1, include_raw=True)).data["id"] == 1
     for bad_limit in (0, 501):
         with pytest.raises(ClitgError, match="Limit"):
@@ -476,15 +477,16 @@ async def test_forward_and_message_mutations(service: ClitgService) -> None:
             confirmation="messages.delete",
         )
     ).data["deleted"]
+    fake = cast(Any, service.telegram)
+    assert fake.calls[-1][0] == "delete" and fake.calls[-1][2] == {"everyone": True}
     assert (await service.read_messages(None, "me", 1, dry_run=True)).data["dry_run"]
     assert (await service.read_messages(None, "me", 1, dry_run=False)).data["read"]
     assert (await service.react_message(None, "me", 1, "👍", dry_run=True)).data["dry_run"]
     assert (await service.react_message(None, "me", 1, None, dry_run=False)).data["reacted"]
     for unpin in (False, True):
         assert (await service.pin_message(None, "me", 1, unpin=unpin, dry_run=True)).data["dry_run"]
-        assert (
-            "pinned" in (await service.pin_message(None, "me", 1, unpin=unpin, dry_run=False)).data
-        )
+        await service.pin_message(None, "me", 1, unpin=unpin, dry_run=False)
+        assert fake.calls[-1][0] == "pin" and fake.calls[-1][2] == {"unpin": unpin}
 
 
 @pytest.mark.asyncio
@@ -1208,15 +1210,6 @@ async def test_registered_operations_and_safety(service: ClitgService, tmp_path:
             confirmation_token=None,
             idempotency_key=None,
         )
-    critical = await service.execute_operation(
-        None,
-        "chats.delete-channel",
-        {"channel": "@group"},
-        dry_run=True,
-        confirmation=None,
-        confirmation_token=None,
-        idempotency_key=None,
-    )
     assert (
         await service.execute_operation(
             None,
@@ -1434,7 +1427,15 @@ async def test_repeat_scheduling(service: ClitgService, tmp_path: Path) -> None:
         idempotency_key=None,
         dry_run=False,
     )
+    fake = cast(Any, service.telegram)
+
+    def sent_repeat() -> tuple[str, Any, Any]:
+        name, _, options = fake.calls[-1]
+        return name, options["schedule_at"], options["repeat_period"]
+
     assert sent.data["messages"]
+    month = repeat_period("monthly", scheduled)
+    assert month and sent_repeat() == ("send", scheduled, month)
     with pytest.raises(ClitgError, match="exactly one"):
         await service.forward(
             None,
@@ -1458,6 +1459,7 @@ async def test_repeat_scheduling(service: ClitgService, tmp_path: Path) -> None:
             dry_run=False,
         )
     ).data["messages"]
+    assert sent_repeat() == ("forward", scheduled, repeat_period("daily", scheduled))
     assert (
         await service.edit_message(
             None,
@@ -1470,6 +1472,7 @@ async def test_repeat_scheduling(service: ClitgService, tmp_path: Path) -> None:
             dry_run=False,
         )
     ).data
+    assert sent_repeat() == ("edit", scheduled, repeat_period("yearly", scheduled))
 
 
 @pytest.mark.asyncio

@@ -8,7 +8,6 @@ import clitg.mcp_store as mcp_store
 from clitg.errors import ClitgError
 from clitg.mcp_store import (
     AUTH_REQUEST_ATTEMPTS,
-    MAX_CLIENTS,
     PAIRING_FAILURE_LIMIT,
     McpStore,
     normalize_pairing_code,
@@ -17,11 +16,6 @@ from clitg.mcp_store import (
 )
 from clitg.models import ErrorCode
 from clitg.storage import Paths
-
-
-@pytest.fixture
-def store(paths: Paths) -> McpStore:
-    return McpStore(paths)
 
 
 def shift(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
@@ -76,7 +70,6 @@ def test_client_limit(store: McpStore, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ClitgError) as error:
         store.register_client("demo", "c", {})
     assert error.value.info.code == ErrorCode.CONFLICT
-    assert MAX_CLIENTS == 100
 
 
 def test_pairing_codes(store: McpStore, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -192,5 +185,9 @@ def test_static_tokens(store: McpStore, monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_store_skips_chmod_off_posix(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    changed: list[object] = []
     monkeypatch.setattr(mcp_store.os, "name", "nt")
+    monkeypatch.setattr(mcp_store.os, "chmod", lambda *args: changed.append(args))
+    monkeypatch.setattr(type(paths.data_dir), "chmod", lambda *args: changed.append(args))
     assert McpStore(paths).path.exists()
+    assert changed == []

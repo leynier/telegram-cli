@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from clitg.mcp_store import McpStore
 from clitg.models import Profile
 from clitg.storage import Paths, ProfileStore, StateStore
 
@@ -42,3 +43,8 @@ def state_store(paths: Paths) -> StateStore:
 @pytest.fixture
 def profile() -> Profile:
     return Profile(name="personal", api_id=12345, api_hash="secret", phone="+15551234567")
+
+
+@pytest.fixture
+def store(paths: Paths) -> McpStore:
+    return McpStore(paths)

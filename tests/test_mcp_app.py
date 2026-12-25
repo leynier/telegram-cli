@@ -6,8 +6,7 @@ import logging
 import secrets
 import signal
 import threading
-from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import httpx2
@@ -15,6 +14,7 @@ import pytest
 from mcp.server.auth.provider import AuthorizationParams, RegistrationError, TokenError
 from mcp.server.mcpserver import MCPServer
 from mcp.shared.auth import OAuthClientInformationFull
+from mcp_fakes import FakeRunner
 from pydantic import AnyUrl
 from starlette.applications import Starlette
 from starlette.routing import Route
@@ -35,35 +35,12 @@ from clitg.mcp_app import (
 )
 from clitg.mcp_auth import PAIR_PATH, ClitgOAuthProvider, StaticTokenVerifier
 from clitg.mcp_store import McpStore
-from clitg.mcp_tools import CliRunner
 from clitg.models import ErrorCode
 from clitg.storage import Paths
 
 ISSUER = "http://127.0.0.1:9"
 RESOURCE = f"{ISSUER}/mcp"
 REDIRECT = "https://chatgpt.com/connector/oauth/abc"
-
-
-class FakeRunner(CliRunner):
-    def __init__(self, response: Any = None, error: Exception | None = None) -> None:
-        super().__init__("demo")
-        self.response = {"ok": True, "data": {}} if response is None else response
-        self.error = error
-        self.calls: list[tuple[list[str], str | None]] = []
-
-    async def run(
-        self,
-        args: Sequence[str],
-        *,
-        stdin: str | None = None,
-        output: Literal["json", "jsonl"] = "json",
-        timeout_seconds: int | None = None,
-    ) -> Any:
-        del output, timeout_seconds
-        self.calls.append((list(args), stdin))
-        if self.error is not None:
-            raise self.error
-        return self.response
 
 
 def pkce() -> tuple[str, str]:
@@ -79,11 +56,6 @@ def client_info(client_id: str = "c1", name: str | None = "ChatGPT") -> OAuthCli
         redirect_uris=[AnyUrl(REDIRECT)],
         token_endpoint_auth_method="none",
     )
-
-
-@pytest.fixture
-def store(paths: Paths) -> McpStore:
-    return McpStore(paths)
 
 
 @pytest.fixture
@@ -479,8 +451,8 @@ async def test_events_with_tunnel_and_saved_messages(paths: Paths, monkeypatch: 
     assert started["issuer"] == "https://clitg-demo.proxy.example.com"
     pairing = await anext(events)
     assert pairing["delivered_to"] == ["terminal", "saved-messages"]
-    assert runner.calls[0][0] == ["messages", "send", "--peer", "me", "--text-stdin"]
-    assert pairing["code"] in str(runner.calls[0][1])
+    assert runner.calls[0]["args"] == ["messages", "send", "--peer", "me", "--text-stdin"]
+    assert pairing["code"] in str(runner.calls[0]["stdin"])
     assert serve.server is not None
     serve.server.should_exit = True
     assert (await anext(events))["event"] == "server.stopped"

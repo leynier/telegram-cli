@@ -245,11 +245,16 @@ def test_quick_reply_and_business_builders() -> None:
             "business.greeting-set",
             {"shortcut_id": 1, "no_activity_days": 7, "recipient_scope": ["invalid"]},
         )
-    for schedule in ("always", "outside-hours", "custom"):
+    for schedule, constructor in (
+        ("always", "BusinessAwayMessageScheduleAlways"),
+        ("outside-hours", "BusinessAwayMessageScheduleOutsideWorkHours"),
+        ("custom", "BusinessAwayMessageScheduleCustom"),
+    ):
         values: dict[str, Any] = {"shortcut_id": 1, "schedule": schedule}
         if schedule == "custom":
             values.update(start_at="2026-01-01T00:00:00Z", end_at="2026-01-02T00:00:00Z")
-        assert build("business.away-set", values)["message"]["schedule"]["_"]
+        built = build("business.away-set", values)
+        assert built["message"]["schedule"]["_"] == constructor
     with pytest.raises(ClitgError, match="Unknown Business away"):
         build("business.away-set", {"shortcut_id": 1, "schedule": "sometimes"})
     with pytest.raises(ClitgError, match="require dates"):
