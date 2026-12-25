@@ -301,12 +301,16 @@ class TelegramAdapter:
 
         async with self.client(profile) as client:
             found: list[dict[str, Any]] = []
-            async for dialog in client.iter_dialogs(limit=offset + limit):
+            wanted = offset + limit
+            # A search has to look past non-matching dialogs, so only a plain list is capped.
+            async for dialog in client.iter_dialogs(limit=None if query else wanted):
                 view = dialog_view(dialog, include_raw=include_raw)
                 if query and query.casefold() not in str(view.get("title") or "").casefold():
                     continue
                 found.append(view)
-            return found[offset : offset + limit]
+                if len(found) == wanted:
+                    break
+            return found[offset:]
 
     async def peer(self, profile: Profile, reference: str, *, include_raw: bool) -> dict[str, Any]:
         """Resolve and return one peer."""
