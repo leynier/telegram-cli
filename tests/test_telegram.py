@@ -1183,7 +1183,7 @@ async def test_update_watch_controls(
 async def test_vote_poll_sends_the_option_bytes_stored_in_the_poll(
     adapter: StubAdapter, profile: Profile, fake_client: FakeClient
 ) -> None:
-    answers = [
+    answers: list[Any] = [
         types.PollAnswer(text=types.TextWithEntities(text=name, entities=[]), option=option)
         for name, option in (("a", b"0"), ("b", b"1"), ("c", b"custom"))
     ]
