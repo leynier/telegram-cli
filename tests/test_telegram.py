@@ -17,7 +17,7 @@ from telethon.errors import SessionPasswordNeededError
 
 from clitg.errors import ClitgError
 from clitg.features import FEATURE_BY_COMMAND, build_feature_params
-from clitg.models import Profile
+from clitg.models import ErrorCode, Profile
 from clitg.storage import Paths
 from clitg.telegram import TelegramAdapter, dialog_view, entity_view, message_view, update_view
 
@@ -631,7 +631,8 @@ async def test_scheduled_topics_polls_raw_and_download(
         anonymous=False,
         quiz=True,
     )
-    assert await adapter.vote_poll(profile, "me", 1, [0, 1])
+    with pytest.raises(ClitgError, match="Poll message was not found"):
+        await adapter.vote_poll(profile, "me", 1, [0])
     poll = types.Poll(
         id=1,
         question=types.TextWithEntities(text="q", entities=[]),
@@ -673,6 +674,31 @@ async def test_scheduled_topics_polls_raw_and_download(
     with pytest.raises(ClitgError, match="not found"):
         await adapter.download(profile, "me", 1, output)
     assert (await adapter.raw_invoke(profile, "help.getConfig", {}))["_"] == "InputPeerSelf"
+
+
+@pytest.mark.asyncio
+async def test_vote_poll_sends_the_option_bytes_stored_in_the_poll(
+    adapter: StubAdapter, profile: Profile, fake_client: FakeClient
+) -> None:
+    answers: list[Any] = [
+        types.PollAnswer(text=types.TextWithEntities(text=name, entities=[]), option=option)
+        for name, option in (("a", b"0"), ("b", b"1"), ("c", b"custom"))
+    ]
+    question = types.TextWithEntities(text="q", entities=[])
+    poll = types.Poll(id=1, question=question, answers=answers, hash=0)
+    fake_client.message_result = message(
+        media=types.MessageMediaPoll(poll=poll, results=types.PollResults())
+    )
+
+    assert await adapter.vote_poll(profile, "me", 7, [0, 2])
+
+    request = fake_client.calls[-1][1]
+    assert isinstance(request, functions.messages.SendVoteRequest)
+    assert (request.msg_id, request.options) == (7, [b"0", b"custom"])
+    for invalid in (3, -1):
+        with pytest.raises(ClitgError, match="between 0 and 2") as caught:
+            await adapter.vote_poll(profile, "me", 7, [invalid])
+        assert caught.value.info.code == ErrorCode.INVALID_INPUT
 
 
 def test_update_normalization() -> None:

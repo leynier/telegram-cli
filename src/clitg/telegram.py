@@ -938,11 +938,20 @@ class TelegramAdapter:
 
         async with self.client(profile) as client:
             entity = await self.resolve_peer(client, peer)
+            message = await client.get_messages(entity, ids=message_id)
+            if message is None or not isinstance(message.media, types.MessageMediaPoll):
+                raise ClitgError(ErrorCode.NOT_FOUND, "Poll message was not found")
+            answers = message.media.poll.answers
+            if any(not 0 <= option < len(answers) for option in options):
+                raise ClitgError(
+                    ErrorCode.INVALID_INPUT,
+                    f"Poll options must be between 0 and {len(answers) - 1}",
+                )
             result = await client(
                 functions.messages.SendVoteRequest(
                     peer=entity,
                     msg_id=message_id,
-                    options=[bytes([option]) for option in options],
+                    options=[answers[option].option for option in options],
                 )
             )
             return to_jsonable(result, raw=True)
