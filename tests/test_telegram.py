@@ -401,6 +401,25 @@ async def test_resolve_peer(
 
 
 @pytest.mark.asyncio
+async def test_requests_resolve_peers_like_dedicated_commands(
+    adapter: StubAdapter, profile: Profile, fake_client: FakeClient
+) -> None:
+    async def block(reference: Any) -> None:
+        await adapter.raw_invoke(profile, "contacts.block", {"id": reference})
+
+    await block({"$peer": "123456789"})
+    assert ("get_entity", 123456789) in fake_client.calls
+
+    fake_client.dialog_entities = [user(1), user(2)]
+    before = len(fake_client.calls)
+    for tag in ("$peer", "$user"):
+        with pytest.raises(ClitgError, match="ambiguous") as caught:
+            await block({tag: "Alice User"})
+        assert caught.value.info.code == ErrorCode.AMBIGUOUS_PEER
+    assert len(fake_client.calls) == before
+
+
+@pytest.mark.asyncio
 async def test_read_operations(
     adapter: StubAdapter, profile: Profile, fake_client: FakeClient
 ) -> None:
