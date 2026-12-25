@@ -35,6 +35,7 @@ from clitg.models import (
     Profile,
 )
 from clitg.operations import OPERATION_BY_COMMAND, Operation, normalize_params
+from clitg.peers import peer_references
 from clitg.policy import evaluate_policy, load_policy, require_policy
 from clitg.serialization import decode_cursor, encode_cursor, json_dumps
 from clitg.storage import Paths, ProfileStore, StateStore
@@ -487,7 +488,7 @@ class ClitgService:
         self._limit(limit)
         offset = int(self._cursor(cursor).get("offset", 0))
         profile = self.profile(requested)
-        self._authorize(profile, "inbox.list", "read")
+        self._authorize(profile, "inbox.list", "read", peer)
         items = await self.telegram_call(
             self.telegram.inbox(
                 profile,
@@ -809,6 +810,7 @@ class ClitgService:
                 "Repeating forwards require exactly one message ID",
             )
         profile = self.profile(requested)
+        self._authorize(profile, "messages.forward", "write", source_peer)
         self._authorize(profile, "messages.forward", "write", target_peer)
         payload = {
             "source_peer": source_peer,
@@ -1190,14 +1192,7 @@ class ClitgService:
         profile = self.profile(requested)
         await self.telegram.codec.build(method, params, resolve=False)
         risk = self.telegram.codec.risk(method)
-        require_policy(
-            evaluate_policy(
-                self._policy(profile),
-                "raw.invoke",
-                risk=risk,
-                raw_method=method,
-            )
-        )
+        self._authorize_request(profile, "raw.invoke", risk, method, params, raw_method=method)
         payload = {"method": method, "params": params}
         critical = risk in {"critical", "unknown"}
         if dry_run:
@@ -1250,14 +1245,8 @@ class ClitgService:
         selected = self._role_params(operation, params)
         normalized = normalize_params(selected)
         await self.telegram.codec.build(operation.method, normalized, resolve=False)
-        target = self._operation_target(selected)
-        require_policy(
-            evaluate_policy(
-                self._policy(profile),
-                operation.command,
-                risk=operation.risk,
-                peer=target,
-            )
+        self._authorize_request(
+            profile, operation.command, operation.risk, operation.method, normalized
         )
         payload = {"command": command, "method": operation.method, "params": selected}
         if dry_run:
@@ -1326,15 +1315,7 @@ class ClitgService:
         effective_values = feature_cursor_values(feature, command, values)
         params = build_feature_params(feature, effective_values, structured)
         await self.telegram.validate_feature(feature, params)
-        target = self._operation_target(values)
-        require_policy(
-            evaluate_policy(
-                self._policy(profile),
-                command,
-                risk=feature.risk,
-                peer=target,
-            )
-        )
+        self._authorize_request(profile, command, feature.risk, feature.method, params)
         payload = {
             "command": command,
             "method": feature.method,
@@ -1438,7 +1419,8 @@ class ClitgService:
         targets = {
             target
             for item in operations
-            if (target := self._operation_target(item.params)) is not None
+            if (operation := OPERATION_BY_COMMAND.get(item.command))
+            for target in peer_references(operation.method, item.params)
         }
         if policy and len(targets) > policy.max_targets:
             raise ClitgError(ErrorCode.PERMISSION_DENIED, "Batch exceeds policy max_targets")
@@ -1579,14 +1561,6 @@ class ClitgService:
             error_code=error_code,
         )
 
-    @staticmethod
-    def _operation_target(params: dict[str, Any]) -> str | None:
-        for key in ("peer", "channel", "user", "user_id", "bot", "bot_id"):
-            value = params.get(key)
-            if isinstance(value, str | int):
-                return str(value)
-        return None
-
     async def _idempotent_call(
         self,
         profile: Profile,
@@ -1677,6 +1651,24 @@ class ClitgService:
     ) -> None:
         require_policy(evaluate_policy(self._policy(profile), command, risk=risk, peer=peer))
 
+    def _authorize_request(
+        self,
+        profile: Profile,
+        command: str,
+        risk: str,
+        method: str,
+        params: dict[str, Any],
+        *,
+        raw_method: str | None = None,
+    ) -> None:
+        """Apply the policy to a Telegram request and to every peer it names."""
+
+        policy = self._policy(profile)
+        for peer in peer_references(method, params) or [None]:
+            require_policy(
+                evaluate_policy(policy, command, risk=risk, peer=peer, raw_method=raw_method)
+            )
+
     async def download(
         self,
         requested: str | None,
@@ -1690,6 +1682,8 @@ class ClitgService:
     ) -> CommandResult:
         """Download media without implicit path creation or overwrite."""
 
+        profile = self.profile(requested)
+        self._authorize(profile, "media.download", "read", peer)
         if output.exists() and not overwrite:
             raise ClitgError(ErrorCode.CONFLICT, f"Output already exists: {output}")
         if not output.parent.exists():
@@ -1697,7 +1691,6 @@ class ClitgService:
                 raise ClitgError(ErrorCode.INVALID_INPUT, "Output parent does not exist")
             if not dry_run:
                 output.parent.mkdir(parents=True)
-        profile = self.profile(requested)
         payload = {"peer": peer, "message_id": message_id, "output": str(output)}
         if dry_run:
             return CommandResult(

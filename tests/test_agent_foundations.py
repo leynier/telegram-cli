@@ -111,6 +111,7 @@ def test_policy_loading_and_decisions(tmp_path: Path) -> None:
         ("messages.list", "read", "@blocked", None, "peer_denied"),
         ("messages.list", "read", "@other", None, "peer_not_allowed"),
         ("messages.send", "critical", "@allowed", None, "mutation_risk_not_allowed"),
+        ("raw.invoke", "unknown", None, "help.good", "mutation_risk_not_allowed"),
         ("raw.invoke", "read", None, "help.bad", "raw_method_denied"),
         ("raw.invoke", "read", None, "account.get", "raw_method_not_allowed"),
         ("raw.invoke", "write", None, "help.write", "raw_risk_not_allowed"),

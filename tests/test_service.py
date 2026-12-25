@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -11,6 +12,7 @@ from telethon.errors import FloodWaitError, RPCError
 from clitg.errors import ClitgError
 from clitg.features import FEATURE_BY_COMMAND
 from clitg.models import BatchOperation, ErrorCode, Profile
+from clitg.raw import RawCodec
 from clitg.serialization import decode_cursor, encode_cursor
 from clitg.service import (
     REPEAT_PERIODS,
@@ -1690,3 +1692,141 @@ def test_high_level_feature_cursors() -> None:
         {"documents": [{"id": 10}]},
     )
     assert numeric is not None and decode_cursor(numeric)["offset"] == 3
+
+
+@pytest.fixture
+def deny_blocked(service: ClitgService, tmp_path: Path) -> ClitgService:
+    path = tmp_path / "deny-peers.json"
+    path.write_text(
+        json.dumps(
+            {"deny_peers": ["@blocked", "42"], "allow_mutation_risks": ["write", "destructive"]}
+        )
+    )
+    service.set_policy("personal", path)
+    service.telegram.codec = RawCodec()
+    return service
+
+
+SETTINGS = {"_": "InputPeerNotifySettings"}
+
+
+@pytest.mark.parametrize(
+    ("command", "params"),
+    [
+        ("contacts.block", {"id": {"$peer": "@blocked"}}),
+        ("contacts.block", {"id": "@blocked"}),
+        ("contacts.block", {"id": {"_": "InputPeerUser", "user_id": 42, "access_hash": 1}}),
+        ("contacts.delete", {"id": [{"$user": "@fine"}, {"$user": "@blocked"}]}),
+        ("chats.leave-channel", {"channel": {"$channel": "@blocked"}}),
+        ("chats.edit-group", {"chat_id": 42, "title": "x"}),
+        ("chats.invite-channel", {"channel": "@fine", "users": ["@blocked"]}),
+        ("dialogs.pin-dialog", {"peer": {"_": "InputDialogPeer", "peer": "@blocked"}}),
+        (
+            "dialogs.mute",
+            {"peer": {"_": "InputNotifyPeer", "peer": {"$peer": "@blocked"}}, "settings": SETTINGS},
+        ),
+    ],
+)
+async def test_policy_denies_every_peer_form_in_operations(
+    deny_blocked: ClitgService, command: str, params: dict[str, Any]
+) -> None:
+    with pytest.raises(ClitgError) as caught:
+        await deny_blocked.execute_operation(
+            None,
+            command,
+            params,
+            dry_run=True,
+            confirmation=None,
+            confirmation_token=None,
+            idempotency_key=None,
+        )
+    assert caught.value.info.details == {"policy_reason": "peer_denied"}
+
+
+async def test_policy_denies_peers_in_features_and_raw(deny_blocked: ClitgService) -> None:
+    with pytest.raises(ClitgError) as feature:
+        await deny_blocked.execute_feature(
+            None,
+            "stories.hide-peer",
+            {"peer": "@blocked"},
+            None,
+            dry_run=True,
+            confirmation=None,
+            confirmation_token=None,
+            idempotency_key=None,
+            include_raw=False,
+        )
+    assert feature.value.info.details == {"policy_reason": "peer_denied"}
+    with pytest.raises(ClitgError) as raw:
+        await deny_blocked.raw(
+            None,
+            "messages.getHistory",
+            {
+                "peer": {"$peer": "@blocked"},
+                "offset_id": 0,
+                "offset_date": None,
+                "add_offset": 0,
+                "limit": 1,
+                "max_id": 0,
+                "min_id": 0,
+                "hash": 0,
+            },
+            allow_raw=True,
+            dry_run=True,
+            confirmation=None,
+            confirmation_token=None,
+        )
+    assert raw.value.info.details == {"policy_reason": "peer_denied"}
+
+
+async def test_policy_denies_download_before_touching_the_disk(
+    deny_blocked: ClitgService, tmp_path: Path
+) -> None:
+    output = tmp_path / "new" / "file.bin"
+
+    async def download(peer: str) -> None:
+        await deny_blocked.download(
+            None, peer, 1, output, create_dirs=True, overwrite=False, dry_run=False
+        )
+
+    with pytest.raises(ClitgError) as caught:
+        await download("@blocked")
+    assert caught.value.info.details == {"policy_reason": "peer_denied"}
+    assert not output.parent.exists()
+
+    policy = tmp_path / "deny-media.json"
+    policy.write_text('{"deny_commands": ["media.*"]}')
+    deny_blocked.set_policy("personal", policy)
+    with pytest.raises(ClitgError) as command:
+        await download("@fine")
+    assert command.value.info.details == {"policy_reason": "command_denied"}
+    assert cast(Any, deny_blocked.telegram).calls == []
+
+
+async def test_policy_denies_forward_source_and_inbox_peer(deny_blocked: ClitgService) -> None:
+    with pytest.raises(ClitgError) as forward:
+        await deny_blocked.forward(
+            None, "@blocked", "@fine", [1], idempotency_key=None, dry_run=True
+        )
+    assert forward.value.info.details == {"policy_reason": "peer_denied"}
+    with pytest.raises(ClitgError) as inbox:
+        await deny_blocked.inbox(
+            None, view="messages", include_archived=False, cursor=None, limit=5, peer="@blocked"
+        )
+    assert inbox.value.info.details == {"policy_reason": "peer_denied"}
+
+
+async def test_policy_treats_self_constructors_as_me(service: ClitgService, tmp_path: Path) -> None:
+    policy = tmp_path / "deny-me.json"
+    policy.write_text('{"deny_peers": ["me"]}')
+    service.set_policy("personal", policy)
+    with pytest.raises(ClitgError, match="policy"):
+        await service.execute_operation(
+            None,
+            "account.get",
+            {"id": {"_": "InputUserSelf"}},
+            dry_run=True,
+            confirmation=None,
+            confirmation_token=None,
+            idempotency_key=None,
+        )
