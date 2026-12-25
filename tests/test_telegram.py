@@ -425,6 +425,30 @@ async def test_read_operations(
 
 
 @pytest.mark.asyncio
+async def test_dialog_search_finds_matches_beyond_the_page_size(
+    adapter: StubAdapter, profile: Profile, fake_client: FakeClient
+) -> None:
+    fake_client.dialog_entities = [
+        types.User(
+            id=index, access_hash=1, first_name="Match" if index in {80, 90, 95} else "Other"
+        )
+        for index in range(100)
+    ]
+
+    async def search(offset: int, limit: int) -> list[int]:
+        found = await adapter.dialogs(
+            profile, query="match", offset=offset, limit=limit, include_raw=False
+        )
+        return [item["id"] for item in found]
+
+    assert await search(0, 50) == [80, 90, 95]
+    assert await search(0, 2) == [80, 90]
+    assert await search(2, 2) == [95]
+    listed = await adapter.dialogs(profile, query=None, offset=1, limit=2, include_raw=False)
+    assert [item["id"] for item in listed] == [1, 2]
+
+
+@pytest.mark.asyncio
 async def test_send_and_mutations(
     adapter: StubAdapter, profile: Profile, fake_client: FakeClient, tmp_path: Path
 ) -> None:
@@ -1176,27 +1200,3 @@ async def test_update_watch_controls(
         )
     ]
     assert timed_out == []
-
-
-@pytest.mark.asyncio
-async def test_dialog_search_finds_matches_beyond_the_page_size(
-    adapter: StubAdapter, profile: Profile, fake_client: FakeClient
-) -> None:
-    fake_client.dialog_entities = [
-        types.User(
-            id=index, access_hash=1, first_name="Match" if index in {80, 90, 95} else "Other"
-        )
-        for index in range(100)
-    ]
-
-    async def search(offset: int, limit: int) -> list[int]:
-        found = await adapter.dialogs(
-            profile, query="match", offset=offset, limit=limit, include_raw=False
-        )
-        return [item["id"] for item in found]
-
-    assert await search(0, 50) == [80, 90, 95]
-    assert await search(0, 2) == [80, 90]
-    assert await search(2, 2) == [95]
-    listed = await adapter.dialogs(profile, query=None, offset=1, limit=2, include_raw=False)
-    assert [item["id"] for item in listed] == [1, 2]
