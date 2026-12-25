@@ -43,10 +43,11 @@ def evaluate_policy(
         return {"allowed": False, "reason": "peer_denied"}
     if peer and policy.allow_peers and not _matches(peer, policy.allow_peers):
         return {"allowed": False, "reason": "peer_not_allowed"}
+    mutation_risk = "critical" if risk == "unknown" else risk
     if (
-        risk in {"write", "destructive", "critical"}
+        mutation_risk != "read"
         and policy.allow_mutation_risks
-        and risk not in policy.allow_mutation_risks
+        and mutation_risk not in policy.allow_mutation_risks
     ):
         return {"allowed": False, "reason": "mutation_risk_not_allowed"}
     if raw_method:

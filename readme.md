@@ -540,6 +540,8 @@ Self-hosted NetBird needs a proxy cluster and a verified domain under **Reverse 
 Attach a versioned JSON policy to a profile to constrain agents locally. Deny rules always take
 precedence over allow rules.
 
+Peer rules apply to every peer a command names, in any accepted form: options, `$peer`, `$channel` and `$user` values, TL constructors, and raw method parameters. Patterns match the reference exactly as given, and the ID for constructors such as `InputPeerUser`, so list both the username and the ID to deny a peer. Methods with an `unknown` risk need `critical` in `allow_mutation_risks`.
+
 ```json
 {
   "policy_version": "0.1",
