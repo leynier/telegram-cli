@@ -1587,16 +1587,6 @@ class ClitgService:
                 return str(value)
         return None
 
-    async def _preview(
-        self, profile: Profile, action: str, payload: dict[str, Any], peer: str
-    ) -> CommandResult:
-        """Return a dry-run result that shows the resolved peer."""
-
-        resolved = await self.telegram_call(self.telegram.peer(profile, peer, include_raw=False))
-        return CommandResult(
-            data={"action": action, "payload": payload, "peer": resolved, "dry_run": True}
-        )
-
     async def _idempotent_call(
         self,
         profile: Profile,
@@ -1615,6 +1605,16 @@ class ClitgService:
         if key:
             self.state.save_idempotent(profile.name, action, key, payload, result)
         return result, False
+
+    async def _preview(
+        self, profile: Profile, action: str, payload: dict[str, Any], peer: str
+    ) -> CommandResult:
+        """Return a dry-run result that shows the resolved peer."""
+
+        resolved = await self.telegram_call(self.telegram.peer(profile, peer, include_raw=False))
+        return CommandResult(
+            data={"action": action, "payload": payload, "peer": resolved, "dry_run": True}
+        )
 
     @staticmethod
     def _mutation_data(result: Any, replay: bool) -> dict[str, Any]:
