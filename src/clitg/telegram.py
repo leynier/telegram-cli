@@ -151,7 +151,7 @@ class TelegramAdapter:
     def __init__(self, paths: Paths, *, timeout_seconds: int = 30) -> None:
         self.paths = paths
         self.timeout_seconds = timeout_seconds
-        self.codec = RawCodec()
+        self.codec = RawCodec(self.resolve_peer)
 
     def _new_client(self, profile: Profile) -> TelegramClient:
         if not profile.api_hash:

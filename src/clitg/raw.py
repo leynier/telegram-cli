@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import inspect
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,8 @@ def _type_registry() -> dict[str, type[TLObject]]:
 class RawCodec:
     """Build requests from JSON and serialize generated TL objects."""
 
-    def __init__(self) -> None:
+    def __init__(self, resolve_peer: Callable[[Any, str], Awaitable[Any]] | None = None) -> None:
+        self.resolve_peer = resolve_peer
         self.requests = request_registry()
         self.types = _type_registry()
 
@@ -71,7 +73,10 @@ class RawCodec:
                 raise ClitgError(
                     ErrorCode.INTERNAL, "A Telegram client is required to resolve peers"
                 )
-            return await client.get_input_entity(value["$peer"])
+            reference = value["$peer"]
+            if self.resolve_peer is not None:
+                reference = await self.resolve_peer(client, str(reference))
+            return await client.get_input_entity(reference)
         if "$channel" in value:
             if not resolve:
                 return value["$channel"]
@@ -79,7 +84,7 @@ class RawCodec:
                 raise ClitgError(
                     ErrorCode.INTERNAL, "A Telegram client is required to resolve channels"
                 )
-            return utils.get_input_channel(await client.get_entity(value["$channel"]))
+            return utils.get_input_channel(await self._entity(client, value["$channel"]))
         if "$user" in value:
             if not resolve:
                 return value["$user"]
@@ -87,7 +92,7 @@ class RawCodec:
                 raise ClitgError(
                     ErrorCode.INTERNAL, "A Telegram client is required to resolve users"
                 )
-            return utils.get_input_user(await client.get_entity(value["$user"]))
+            return utils.get_input_user(await self._entity(client, value["$user"]))
         if "$upload" in value:
             path = Path(value["$upload"])
             if not path.is_file():
@@ -114,6 +119,11 @@ class RawCodec:
             if key != "_"
         }
         return self._construct(constructor, kwargs)
+
+    async def _entity(self, client: Any, reference: Any) -> Any:
+        if self.resolve_peer is None:
+            return await client.get_entity(reference)
+        return await self.resolve_peer(client, str(reference))
 
     async def build(
         self,

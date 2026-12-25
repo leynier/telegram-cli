@@ -17,7 +17,7 @@ from telethon.errors import SessionPasswordNeededError
 
 from clitg.errors import ClitgError
 from clitg.features import FEATURE_BY_COMMAND, build_feature_params
-from clitg.models import Profile
+from clitg.models import ErrorCode, Profile
 from clitg.storage import Paths
 from clitg.telegram import TelegramAdapter, dialog_view, entity_view, message_view, update_view
 
@@ -1176,3 +1176,22 @@ async def test_update_watch_controls(
         )
     ]
     assert timed_out == []
+
+
+@pytest.mark.asyncio
+async def test_requests_resolve_peers_like_dedicated_commands(
+    adapter: StubAdapter, profile: Profile, fake_client: FakeClient
+) -> None:
+    async def block(reference: Any) -> None:
+        await adapter.raw_invoke(profile, "contacts.block", {"id": reference})
+
+    await block({"$peer": "123456789"})
+    assert ("get_entity", 123456789) in fake_client.calls
+
+    fake_client.dialog_entities = [user(1), user(2)]
+    before = len(fake_client.calls)
+    for tag in ("$peer", "$user"):
+        with pytest.raises(ClitgError, match="ambiguous") as caught:
+            await block({tag: "Alice User"})
+        assert caught.value.info.code == ErrorCode.AMBIGUOUS_PEER
+    assert len(fake_client.calls) == before
