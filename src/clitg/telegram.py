@@ -87,8 +87,6 @@ def dialog_view(dialog: Any, *, include_raw: bool = False) -> dict[str, Any]:
     """Normalize a Telegram dialog."""
 
     folder_id = getattr(dialog, "folder_id", None)
-    if folder_id is None:
-        folder_id = getattr(getattr(dialog, "dialog", None), "folder_id", None)
     value = {
         **entity_view(dialog.entity),
         "unread_count": dialog.unread_count,
@@ -328,7 +326,7 @@ class TelegramAdapter:
     async def messages(
         self,
         profile: Profile,
-        peer: str,
+        peer: str | None,
         *,
         limit: int,
         offset_id: int,
@@ -343,7 +341,7 @@ class TelegramAdapter:
         """List or search messages without sending read acknowledgements."""
 
         async with self.client(profile) as client:
-            entity = await self.resolve_peer(client, peer)
+            entity = None if peer is None else await self.resolve_peer(client, peer)
             sender_entity = await self.resolve_peer(client, sender) if sender else None
             fetch_limit = min(limit * 4, 1000) if after or before or media_only else limit
             found: list[dict[str, Any]] = []
@@ -384,30 +382,19 @@ class TelegramAdapter:
     ) -> list[dict[str, Any]]:
         """Search messages across the account without read acknowledgements."""
 
-        async with self.client(profile) as client:
-            sender_entity = await self.resolve_peer(client, sender) if sender else None
-            fetch_limit = min(limit * 4, 1000) if after or before or media_only else limit
-            found: list[dict[str, Any]] = []
-            async for message in client.iter_messages(
-                None,
-                limit=fetch_limit,
-                offset_id=offset_id,
-                offset_date=before,
-                search=query,
-                from_user=sender_entity,
-            ):
-                if not self._message_matches(
-                    message,
-                    sender_id=None,
-                    after=after,
-                    before=before,
-                    media_only=media_only,
-                ):
-                    continue
-                found.append(message_view(message, include_raw=include_raw))
-                if len(found) == limit:
-                    break
-            return found
+        return await self.messages(
+            profile,
+            None,
+            limit=limit,
+            offset_id=offset_id,
+            query=query,
+            topic_id=None,
+            include_raw=include_raw,
+            sender=sender,
+            after=after,
+            before=before,
+            media_only=media_only,
+        )
 
     async def inbox(
         self,
@@ -1102,8 +1089,6 @@ class TelegramAdapter:
         files = [Path(item) for item in raw_files if isinstance(raw_files, list)]
         if isinstance(raw_files, str):
             files = [Path(raw_files)]
-        params.pop("_feature_input", None)
-        params.pop("file", None)
         if feature.builder == "sticker-create":
             emojis = params.pop("emoji", [])
             if len(emojis) not in {1, len(files)}:

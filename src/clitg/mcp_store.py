@@ -7,14 +7,13 @@ import json
 import os
 import secrets
 import sqlite3
-from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from clitg.errors import ClitgError
 from clitg.models import ErrorCode
-from clitg.storage import Paths
+from clitg.storage import Paths, connect_database
 
 PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 PAIRING_TTL_SECONDS = 600
@@ -71,15 +70,8 @@ class McpStore:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._initialize()
 
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.path)
-        connection.row_factory = sqlite3.Row
-        try:
-            yield connection
-            connection.commit()
-        finally:
-            connection.close()
+    def _connect(self) -> AbstractContextManager[sqlite3.Connection]:
+        return connect_database(self.path)
 
     def _initialize(self) -> None:
         with self._connect() as connection:
@@ -418,12 +410,7 @@ class McpStore:
         expires_at = None if ttl_seconds is None else now + timedelta(seconds=ttl_seconds)
         record = {
             "token_id": secrets.token_hex(8),
-            "kind": kind,
-            "client_id": client_id,
-            "family": family,
             "name": name,
-            "scopes": scopes,
-            "resource": resource,
             "created_at": now.isoformat(),
             "expires_at": None if expires_at is None else expires_at.isoformat(),
         }
@@ -555,14 +542,7 @@ class McpStore:
         now = _now().isoformat()
         return [
             {
-                **self._public_token(
-                    {
-                        "token_id": row["token_id"],
-                        "name": row["name"],
-                        "created_at": row["created_at"],
-                        "expires_at": row["expires_at"],
-                    }
-                ),
+                **self._public_token(row),
                 "active": not row["revoked"]
                 and (row["expires_at"] is None or row["expires_at"] > now),
             }
@@ -583,7 +563,7 @@ class McpStore:
         return {"tokens": count}
 
     @staticmethod
-    def _public_token(record: dict[str, Any]) -> dict[str, Any]:
+    def _public_token(record: dict[str, Any] | sqlite3.Row) -> dict[str, Any]:
         return {
             "token_id": record["token_id"],
             "name": record["name"],
