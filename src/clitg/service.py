@@ -190,8 +190,6 @@ class ClitgService:
 
         try:
             return await operation
-        except ClitgError:
-            raise
         except FloodWaitError as exc:
             raise ClitgError(
                 ErrorCode.RATE_LIMITED,
@@ -767,25 +765,13 @@ class ClitgService:
             "repeat_seconds": repeat_seconds,
         }
         if dry_run:
-            resolved = await self.telegram_call(
-                self.telegram.peer(profile, peer, include_raw=False)
-            )
-            return CommandResult(
-                data={
-                    "action": "messages.send",
-                    "payload": payload,
-                    "peer": resolved,
-                    "dry_run": True,
-                }
-            )
-        if idempotency_key:
-            existing = self.state.get_idempotent(
-                profile.name, "messages.send", idempotency_key, payload
-            )
-            if existing is not None:
-                return CommandResult(data={"messages": existing, "idempotent_replay": True})
-        result = await self.telegram_call(
-            self.telegram.send(
+            return await self._preview(profile, "messages.send", payload, peer)
+        result, replay = await self._idempotent_call(
+            profile,
+            "messages.send",
+            idempotency_key,
+            payload,
+            lambda: self.telegram.send(
                 profile,
                 peer,
                 text=text,
@@ -796,17 +782,9 @@ class ClitgService:
                 media_kind=media_kind,
                 schedule_at=schedule_at,
                 repeat_period=repeat_seconds,
-            )
+            ),
         )
-        if idempotency_key:
-            self.state.save_idempotent(
-                profile.name,
-                "messages.send",
-                idempotency_key,
-                payload,
-                result,
-            )
-        return CommandResult(data={"messages": result, "idempotent_replay": False})
+        return CommandResult(data={"messages": result, "idempotent_replay": replay})
 
     async def forward(
         self,
@@ -856,27 +834,21 @@ class ClitgService:
                     "dry_run": True,
                 }
             )
-        if idempotency_key:
-            existing = self.state.get_idempotent(
-                profile.name, "messages.forward", idempotency_key, payload
-            )
-            if existing is not None:
-                return CommandResult(data={"messages": existing, "idempotent_replay": True})
-        result = await self.telegram_call(
-            self.telegram.forward(
+        result, replay = await self._idempotent_call(
+            profile,
+            "messages.forward",
+            idempotency_key,
+            payload,
+            lambda: self.telegram.forward(
                 profile,
                 source_peer,
                 target_peer,
                 message_ids,
                 schedule_at=schedule_at,
                 repeat_period=repeat_seconds,
-            )
+            ),
         )
-        if idempotency_key:
-            self.state.save_idempotent(
-                profile.name, "messages.forward", idempotency_key, payload, result
-            )
-        return CommandResult(data={"messages": result, "idempotent_replay": False})
+        return CommandResult(data={"messages": result, "idempotent_replay": replay})
 
     async def edit_message(
         self,
@@ -906,17 +878,7 @@ class ClitgService:
             "repeat_seconds": repeat_seconds,
         }
         if dry_run:
-            resolved = await self.telegram_call(
-                self.telegram.peer(profile, peer, include_raw=False)
-            )
-            return CommandResult(
-                data={
-                    "action": "messages.edit",
-                    "payload": payload,
-                    "peer": resolved,
-                    "dry_run": True,
-                }
-            )
+            return await self._preview(profile, "messages.edit", payload, peer)
         result, replay = await self._idempotent_call(
             profile,
             "messages.edit",
@@ -956,12 +918,7 @@ class ClitgService:
         action = "messages.delete"
         payload = {"peer": peer, "message_ids": message_ids, "scope": scope}
         if dry_run:
-            resolved = await self.telegram_call(
-                self.telegram.peer(profile, peer, include_raw=False)
-            )
-            return CommandResult(
-                data={"action": action, "payload": payload, "peer": resolved, "dry_run": True}
-            )
+            return await self._preview(profile, action, payload, peer)
         self._require_confirmation(action, confirmation)
         result, replay = await self._idempotent_call(
             profile,
@@ -1648,6 +1605,16 @@ class ClitgService:
         if key:
             self.state.save_idempotent(profile.name, action, key, payload, result)
         return result, False
+
+    async def _preview(
+        self, profile: Profile, action: str, payload: dict[str, Any], peer: str
+    ) -> CommandResult:
+        """Return a dry-run result that shows the resolved peer."""
+
+        resolved = await self.telegram_call(self.telegram.peer(profile, peer, include_raw=False))
+        return CommandResult(
+            data={"action": action, "payload": payload, "peer": resolved, "dry_run": True}
+        )
 
     @staticmethod
     def _mutation_data(result: Any, replay: bool) -> dict[str, Any]:

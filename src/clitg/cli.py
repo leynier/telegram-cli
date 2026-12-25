@@ -85,44 +85,45 @@ mcp_tokens_app = typer.Typer(help="Manage static MCP bearer tokens.")
 mcp_app.add_typer(mcp_clients_app, name="clients")
 mcp_app.add_typer(mcp_tokens_app, name="tokens")
 
-for name, subapp in (
-    ("profiles", profiles_app),
-    ("auth", auth_app),
-    ("dialogs", dialogs_app),
-    ("contacts", contacts_app),
-    ("messages", messages_app),
-    ("media", media_app),
-    ("polls", polls_app),
-    ("scheduled", scheduled_app),
-    ("topics", topics_app),
-    ("raw", raw_app),
-    ("capabilities", capabilities_app),
-    ("schema", schema_app),
-    ("state", state_app),
-    ("account", account_app),
-    ("audit", audit_app),
-    ("batch", batch_app),
-    ("bots", bots_app),
-    ("chats", chats_app),
-    ("commands", commands_app),
-    ("drafts", drafts_app),
-    ("folders", folders_app),
-    ("gifs", gifs_app),
-    ("inbox", inbox_app),
-    ("invite-links", invite_links_app),
-    ("join-requests", join_requests_app),
-    ("policy", policy_app),
-    ("saved", saved_app),
-    ("stickers", stickers_app),
-    ("stories", stories_app),
-    ("updates", updates_app),
-    ("ai-tones", ai_tones_app),
-    ("business", business_app),
-    ("stats", stats_app),
-    ("todos", todos_app),
-    ("quick-replies", quick_replies_app),
-    ("mcp", mcp_app),
-):
+_COMMAND_GROUPS = {
+    "profiles": profiles_app,
+    "auth": auth_app,
+    "dialogs": dialogs_app,
+    "contacts": contacts_app,
+    "messages": messages_app,
+    "media": media_app,
+    "polls": polls_app,
+    "scheduled": scheduled_app,
+    "topics": topics_app,
+    "raw": raw_app,
+    "capabilities": capabilities_app,
+    "schema": schema_app,
+    "state": state_app,
+    "account": account_app,
+    "audit": audit_app,
+    "batch": batch_app,
+    "bots": bots_app,
+    "chats": chats_app,
+    "commands": commands_app,
+    "drafts": drafts_app,
+    "folders": folders_app,
+    "gifs": gifs_app,
+    "inbox": inbox_app,
+    "invite-links": invite_links_app,
+    "join-requests": join_requests_app,
+    "policy": policy_app,
+    "saved": saved_app,
+    "stickers": stickers_app,
+    "stories": stories_app,
+    "updates": updates_app,
+    "ai-tones": ai_tones_app,
+    "business": business_app,
+    "stats": stats_app,
+    "todos": todos_app,
+    "quick-replies": quick_replies_app,
+    "mcp": mcp_app,
+}
+for name, subapp in _COMMAND_GROUPS.items():
     app.add_typer(subapp, name=name)
 
 
@@ -306,8 +307,7 @@ def _execute_stream(ctx: typer.Context, command: str, stream_factory: Callable[[
                 )
             )
             service = _service(context)
-            if isinstance(service, ClitgService):
-                service.record_audit(context.profile, command, request_id, ok=True)
+            service.record_audit(context.profile, command, request_id, ok=True)
         except ClitgError as exc:
             _emit_error(context, command, exc.info, request_id)
             service = _service(context)
@@ -1510,36 +1510,9 @@ def _operation_handler(command: str) -> Callable[..., None]:
     return handler
 
 
-_OPERATION_APPS = {
-    "account": account_app,
-    "ai-tones": ai_tones_app,
-    "auth": auth_app,
-    "bots": bots_app,
-    "business": business_app,
-    "chats": chats_app,
-    "contacts": contacts_app,
-    "dialogs": dialogs_app,
-    "drafts": drafts_app,
-    "folders": folders_app,
-    "gifs": gifs_app,
-    "inbox": inbox_app,
-    "invite-links": invite_links_app,
-    "join-requests": join_requests_app,
-    "messages": messages_app,
-    "polls": polls_app,
-    "quick-replies": quick_replies_app,
-    "saved": saved_app,
-    "scheduled": scheduled_app,
-    "stickers": stickers_app,
-    "stories": stories_app,
-    "stats": stats_app,
-    "todos": todos_app,
-    "topics": topics_app,
-}
-
 for _operation in OPERATIONS:
     _group, _leaf = _operation.command.split(".", maxsplit=1)
-    _OPERATION_APPS[_group].command(_leaf)(_operation_handler(_operation.command))
+    _COMMAND_GROUPS[_group].command(_leaf)(_operation_handler(_operation.command))
 
 
 def _read_feature_input(path: Path | None, stdin: bool) -> dict[str, Any] | list[Any] | None:
@@ -1651,7 +1624,7 @@ def _feature_handler(feature: FeatureCommand) -> Callable[..., None]:
 
 for _feature in FEATURE_COMMANDS:
     _group, _leaf = _feature.command.split(".", maxsplit=1)
-    _OPERATION_APPS[_group].command(_leaf)(_feature_handler(_feature))
+    _COMMAND_GROUPS[_group].command(_leaf)(_feature_handler(_feature))
 
 
 @commands_app.command("list")

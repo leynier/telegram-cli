@@ -211,8 +211,6 @@ def normalize_params(value: Any, field: str | None = None) -> Any:
         return {"$peer": value}
     if field in {"channel"}:
         return {"$channel": value}
-    if field in {"user", "user_id", "bot", "bot_id"}:
-        return {"$user": value}
-    if field in {"users"}:
+    if field in {"user", "users", "user_id", "bot", "bot_id"}:
         return {"$user": value}
     return value

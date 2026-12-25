@@ -161,9 +161,9 @@ def validate_run_args(args: list[str]) -> None:
 def register_tools(server: MCPServer, runner: CliRunner) -> None:
     """Register curated tools and the generic command runner."""
 
-    async def call(args: list[str], stdin: str | None = None) -> dict[str, Any]:
+    async def call(args: list[str], stdin: str | None = None, **options: Any) -> dict[str, Any]:
         try:
-            return tool_result(await runner.run(args, stdin=stdin))
+            return tool_result(await runner.run(args, stdin=stdin, **options))
         except ClitgError as exc:
             raise ToolError(json_dumps(exc.info)) from exc
 
@@ -403,17 +403,8 @@ def register_tools(server: MCPServer, runner: CliRunner) -> None:
         """
 
         validate_run_args(args)
-        try:
-            return tool_result(
-                await runner.run(
-                    args,
-                    stdin=stdin,
-                    output=output,
-                    timeout_seconds=min(max(timeout_seconds, 1), 600),
-                )
-            )
-        except ClitgError as exc:
-            raise ToolError(json_dumps(exc.info)) from exc
+        timeout_seconds = min(max(timeout_seconds, 1), 600)
+        return await call(args, stdin, output=output, timeout_seconds=timeout_seconds)
 
     for function, hints in (
         (dialogs_list, READ),

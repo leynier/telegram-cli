@@ -45,7 +45,6 @@ def test_feature_metadata_and_default_resolution() -> None:
         FeatureOption("date", resolver="datetime"),
         FeatureOption("reaction", resolver="reaction"),
         FeatureOption("tone", resolver="tone"),
-        FeatureOption("folder", resolver="chatlist"),
         FeatureOption("set", resolver="stickerset"),
         FeatureOption("text", resolver="text"),
         FeatureOption("renamed", telegram_name="target"),
@@ -67,7 +66,6 @@ def test_feature_metadata_and_default_resolution() -> None:
             "date": "2026-01-01T00:00:00Z",
             "reaction": "👍",
             "tone": "formal",
-            "folder": 1,
             "set": "animals",
             "text": "hello",
             "renamed": "value",
@@ -87,7 +85,6 @@ def test_feature_metadata_and_default_resolution() -> None:
     assert params["date"] == {"$datetime": "2026-01-01T00:00:00Z"}
     assert params["reaction"]["emoticon"] == "👍"
     assert params["tone"]["slug"] == "formal"
-    assert params["folder"]["filter_id"] == 1
     assert params["set"]["short_name"] == "animals"
     assert params["text"]["text"] == "hello"
     assert params["target"] == "value"

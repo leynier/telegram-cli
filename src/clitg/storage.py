@@ -9,7 +9,7 @@ import re
 import secrets
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -209,6 +209,19 @@ class ProfileStore:
         )
 
 
+@contextmanager
+def connect_database(path: Path) -> Iterator[sqlite3.Connection]:
+    """Open a SQLite file, commit on success, and always close it."""
+
+    connection = sqlite3.connect(path)
+    connection.row_factory = sqlite3.Row
+    try:
+        yield connection
+        connection.commit()
+    finally:
+        connection.close()
+
+
 class StateStore:
     """Persist resumable login, idempotency, and critical confirmations."""
 
@@ -217,15 +230,8 @@ class StateStore:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._initialize()
 
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.path)
-        connection.row_factory = sqlite3.Row
-        try:
-            yield connection
-            connection.commit()
-        finally:
-            connection.close()
+    def _connect(self) -> AbstractContextManager[sqlite3.Connection]:
+        return connect_database(self.path)
 
     def _initialize(self) -> None:
         with self._connect() as connection:

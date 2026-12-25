@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from clitg.errors import ClitgError
 from clitg.models import ErrorCode
-from clitg.operations import Risk
+from clitg.operations import Operation, Risk
 
 OptionKind = Literal["str", "int", "float", "bool", "str_list", "int_list"]
 Resolver = Literal[
@@ -20,7 +20,6 @@ Resolver = Literal[
     "datetime",
     "reaction",
     "tone",
-    "chatlist",
     "stickerset",
     "text",
 ]
@@ -46,13 +45,9 @@ class FeatureOption:
 
 
 @dataclass(frozen=True)
-class FeatureCommand:
+class FeatureCommand(Operation):
     """One stable agent-facing command backed by a generated MTProto method."""
 
-    command: str
-    method: str
-    risk: Risk
-    summary: str
     options: tuple[FeatureOption, ...] = ()
     builder: str = "default"
     requirements: tuple[str, ...] = ()
@@ -60,14 +55,6 @@ class FeatureCommand:
     paginated: bool = False
     cursor_param: str | None = None
     result_model: str = "FeatureResult"
-
-    @property
-    def mutation(self) -> bool:
-        return self.risk != "read"
-
-    @property
-    def critical(self) -> bool:
-        return self.risk == "critical"
 
 
 def s(
@@ -91,32 +78,17 @@ def i(
     required: bool = False,
     default: Any = None,
     telegram_name: str | None = None,
-    resolver: Resolver | None = None,
     help: str = "",
 ) -> FeatureOption:
-    return FeatureOption(name, "int", required, default, telegram_name, resolver, help)
+    return FeatureOption(name, "int", required, default, telegram_name, None, help)
 
 
-def f(
-    name: str,
-    *,
-    required: bool = False,
-    default: Any = None,
-    telegram_name: str | None = None,
-    help: str = "",
-) -> FeatureOption:
-    return FeatureOption(name, "float", required, default, telegram_name, None, help)
+def f(name: str, *, required: bool = False) -> FeatureOption:
+    return FeatureOption(name, "float", required)
 
 
-def b(
-    name: str,
-    *,
-    default: bool = False,
-    telegram_name: str | None = None,
-    help: str = "",
-    emit_default: bool = False,
-) -> FeatureOption:
-    return FeatureOption(name, "bool", False, default, telegram_name, None, help, emit_default)
+def b(name: str, *, default: bool = False, emit_default: bool = False) -> FeatureOption:
+    return FeatureOption(name, "bool", default=default, emit_default=emit_default)
 
 
 def ss(
@@ -180,6 +152,11 @@ BUSINESS_RECIPIENT_SCOPES = (
     "contacts",
     "non_contacts",
     "exclude_selected",
+)
+RECIPIENT_SCOPE = ss(
+    "recipient_scope",
+    help="Repeat: existing_chats, new_chats, contacts, non_contacts, exclude_selected.",
+    choices=BUSINESS_RECIPIENT_SCOPES,
 )
 BUSINESS_AWAY_SCHEDULES = ("always", "outside-hours", "custom")
 
@@ -524,11 +501,7 @@ FEATURE_COMMANDS = (
         "Set the Business greeting.",
         i("shortcut_id", required=True),
         i("no_activity_days", default=7),
-        ss(
-            "recipient_scope",
-            help="Repeat: existing_chats, new_chats, contacts, non_contacts, exclude_selected.",
-            choices=BUSINESS_RECIPIENT_SCOPES,
-        ),
+        RECIPIENT_SCOPE,
         ss("user", resolver="users"),
         builder="business-greeting",
         requirements=("business",),
@@ -554,11 +527,7 @@ FEATURE_COMMANDS = (
         ),
         s("start_at", resolver="datetime"),
         s("end_at", resolver="datetime"),
-        ss(
-            "recipient_scope",
-            help="Repeat: existing_chats, new_chats, contacts, non_contacts, exclude_selected.",
-            choices=BUSINESS_RECIPIENT_SCOPES,
-        ),
+        RECIPIENT_SCOPE,
         ss("user", resolver="users"),
         b("offline_only"),
         builder="business-away",
@@ -641,11 +610,7 @@ FEATURE_COMMANDS = (
         "critical",
         "Connect or update a Business bot.",
         s("bot", required=True, resolver="user"),
-        ss(
-            "recipient_scope",
-            help="Repeat: existing_chats, new_chats, contacts, non_contacts, exclude_selected.",
-            choices=BUSINESS_RECIPIENT_SCOPES,
-        ),
+        RECIPIENT_SCOPE,
         ss("user", resolver="users"),
         ss(
             "right",
@@ -1646,8 +1611,6 @@ def _resolved(value: Any, resolver: Resolver | None) -> Any:
         return {"_": "ReactionEmoji", "emoticon": value}
     if resolver == "tone":
         return {"_": "InputAiComposeToneSlug", "slug": value}
-    if resolver == "chatlist":
-        return {"_": "InputChatlistDialogFilter", "filter_id": value}
     if resolver == "stickerset":
         return {"_": "InputStickerSetShortName", "short_name": value}
     return {"_": "TextWithEntities", "text": value, "entities": []}
@@ -1798,7 +1761,6 @@ def build_feature_params(
     if builder == "unread-feed":
         return {
             **params,
-            "offset_id": params.get("offset_id", 0),
             "add_offset": 0,
             "max_id": 0,
             "min_id": 0,

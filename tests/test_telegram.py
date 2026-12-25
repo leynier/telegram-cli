@@ -483,6 +483,25 @@ async def test_send_and_mutations(
 
 
 @pytest.mark.asyncio
+async def test_message_search_scopes(
+    adapter: StubAdapter, profile: Profile, fake_client: FakeClient
+) -> None:
+    async def scope(peer: str) -> Any:
+        await adapter.messages(
+            profile, peer, limit=1, offset_id=0, query="q", topic_id=None, include_raw=False
+        )
+        return next(call for call in reversed(fake_client.calls) if call[0] == "iter_messages")[1]
+
+    assert await scope("me") != (None,)
+    fake_client.entity_error = True
+    with pytest.raises(ClitgError):
+        await scope("")
+    fake_client.entity_error = False
+    await adapter.global_search(profile, query="q", limit=1, offset_id=0, include_raw=False)
+    assert fake_client.calls[-1][1] == (None,)
+
+
+@pytest.mark.asyncio
 async def test_repeating_scheduled_message_paths(
     adapter: StubAdapter, profile: Profile, fake_client: FakeClient, tmp_path: Path
 ) -> None:
