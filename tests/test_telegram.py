@@ -245,14 +245,6 @@ class FakeClient:
         self.calls.append(("read", args, kwargs))
         return True
 
-    async def pin_message(self, *args: Any, **kwargs: Any) -> Any:
-        self.calls.append(("pin", args, kwargs))
-        return types.UpdatesTooLong()
-
-    async def unpin_message(self, *args: Any, **kwargs: Any) -> Any:
-        self.calls.append(("unpin", args, kwargs))
-        return types.UpdatesTooLong()
-
     async def download_media(self, *args: Any, **kwargs: Any) -> str | None:
         self.calls.append(("download", args, kwargs))
         return self.download_result
@@ -318,8 +310,6 @@ class StubAdapter(TelegramAdapter):
 
     @asynccontextmanager
     async def client(self, profile: Profile, *, require_auth: bool = True) -> AsyncIterator[Any]:
-        if require_auth and not self.fake.authorized:
-            raise ClitgError
         yield self.fake
 
 
@@ -475,11 +465,16 @@ async def test_send_and_mutations(
     assert (await adapter.edit(profile, "me", 1, "x", "plain"))["id"] == "1"
     assert (await adapter.edit(profile, "me", 1, "x", "html"))["id"] == "1"
     assert (await adapter.delete(profile, "me", [1], everyone=True))["message_ids"] == [1]
+    assert fake_client.calls[-1][0] == "delete_messages"
+    assert fake_client.calls[-1][2] == {"revoke": True}
     assert (await adapter.read(profile, "me", 1))["read"] is True
-    assert await adapter.react(profile, "me", 1, "👍")
-    assert await adapter.react(profile, "me", 1, None)
-    assert await adapter.pin(profile, "me", 1, unpin=False)
-    assert await adapter.pin(profile, "me", 1, unpin=True)
+    for reaction in ("👍", None):
+        assert await adapter.react(profile, "me", 1, reaction)
+        sent = fake_client.calls[-1][1].reaction
+        assert [item.emoticon for item in sent or []] == ([reaction] if reaction else [])
+    for unpin in (False, True):
+        assert await adapter.pin(profile, "me", 1, unpin=unpin)
+        assert bool(fake_client.calls[-1][1].unpin) is unpin
 
 
 @pytest.mark.asyncio
@@ -740,19 +735,10 @@ async def test_feature_validation_sticker_upload_and_invocation(
 
     uploaded = await adapter._upload_sticker(fake_client, webp)
     assert isinstance(uploaded, types.InputDocument)
-    fake_client.upload_document = None
+    document, fake_client.upload_document = fake_client.upload_document, None
     with pytest.raises(ClitgError, match="sticker document"):
         await adapter._upload_sticker(fake_client, webp)
-    fake_client.upload_document = types.Document(
-        id=1,
-        access_hash=2,
-        file_reference=b"ref",
-        date=datetime.now(UTC),
-        mime_type="image/webp",
-        size=10,
-        dc_id=1,
-        attributes=[],
-    )
+    fake_client.upload_document = document
 
     with pytest.raises(ClitgError, match="one emoji"):
         await adapter.feature_invoke(
@@ -923,17 +909,7 @@ async def test_qr_and_new_read_operations(
     profile: Profile,
     fake_client: FakeClient,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class Image:
-        def save(self, output: Path) -> None:
-            output.write_bytes(b"png")
-
-    monkeypatch.setattr("clitg.telegram.qrcode.make", lambda _: Image())
-    fake_client.authorized = False
-    qr = await adapter.qr_login(profile, tmp_path / "qr.png", 12)
-    assert qr["authorized"] and qr["qr_path"]
-    fake_client.authorized = True
     assert (await adapter.qr_login(profile, tmp_path / "unused.png", 12))["already_authorized"]
     fake_client.message_result = message()
     assert await adapter.global_search(

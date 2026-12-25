@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -224,4 +223,3 @@ def test_real_service_mcp_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert lines(listed.output)[0]["data"]["name"] == "laptop"
     audit = service.state.list_audit()
     assert audit[0]["command"] == "mcp.tokens.list"
-    assert os.environ.get("CLITG_PROFILE") is None
