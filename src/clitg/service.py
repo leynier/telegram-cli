@@ -35,8 +35,8 @@ from clitg.models import (
     Profile,
 )
 from clitg.operations import OPERATION_BY_COMMAND, Operation, normalize_params
+from clitg.peers import peer_references
 from clitg.policy import evaluate_policy, load_policy, require_policy
-from clitg.raw import peer_references
 from clitg.serialization import decode_cursor, encode_cursor, json_dumps
 from clitg.storage import Paths, ProfileStore, StateStore
 from clitg.telegram import TelegramAdapter
