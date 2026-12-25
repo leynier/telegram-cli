@@ -633,6 +633,31 @@ async def test_scheduled_topics_polls_raw_and_download(
     assert (await adapter.raw_invoke(profile, "help.getConfig", {}))["_"] == "InputPeerSelf"
 
 
+@pytest.mark.asyncio
+async def test_vote_poll_sends_the_option_bytes_stored_in_the_poll(
+    adapter: StubAdapter, profile: Profile, fake_client: FakeClient
+) -> None:
+    answers: list[Any] = [
+        types.PollAnswer(text=types.TextWithEntities(text=name, entities=[]), option=option)
+        for name, option in (("a", b"0"), ("b", b"1"), ("c", b"custom"))
+    ]
+    question = types.TextWithEntities(text="q", entities=[])
+    poll = types.Poll(id=1, question=question, answers=answers, hash=0)
+    fake_client.message_result = message(
+        media=types.MessageMediaPoll(poll=poll, results=types.PollResults())
+    )
+
+    assert await adapter.vote_poll(profile, "me", 7, [0, 2])
+
+    request = fake_client.calls[-1][1]
+    assert isinstance(request, functions.messages.SendVoteRequest)
+    assert (request.msg_id, request.options) == (7, [b"0", b"custom"])
+    for invalid in (3, -1):
+        with pytest.raises(ClitgError, match="between 0 and 2") as caught:
+            await adapter.vote_poll(profile, "me", 7, [invalid])
+        assert caught.value.info.code == ErrorCode.INVALID_INPUT
+
+
 def test_update_normalization() -> None:
     created = update_view(types.UpdateNewMessage(message=message(), pts=1, pts_count=1))
     assert created["event_type"] == "message.new" and created["peer_id"] == "1"
@@ -1177,28 +1202,3 @@ async def test_update_watch_controls(
         )
     ]
     assert timed_out == []
-
-
-@pytest.mark.asyncio
-async def test_vote_poll_sends_the_option_bytes_stored_in_the_poll(
-    adapter: StubAdapter, profile: Profile, fake_client: FakeClient
-) -> None:
-    answers: list[Any] = [
-        types.PollAnswer(text=types.TextWithEntities(text=name, entities=[]), option=option)
-        for name, option in (("a", b"0"), ("b", b"1"), ("c", b"custom"))
-    ]
-    question = types.TextWithEntities(text="q", entities=[])
-    poll = types.Poll(id=1, question=question, answers=answers, hash=0)
-    fake_client.message_result = message(
-        media=types.MessageMediaPoll(poll=poll, results=types.PollResults())
-    )
-
-    assert await adapter.vote_poll(profile, "me", 7, [0, 2])
-
-    request = fake_client.calls[-1][1]
-    assert isinstance(request, functions.messages.SendVoteRequest)
-    assert (request.msg_id, request.options) == (7, [b"0", b"custom"])
-    for invalid in (3, -1):
-        with pytest.raises(ClitgError, match="between 0 and 2") as caught:
-            await adapter.vote_poll(profile, "me", 7, [invalid])
-        assert caught.value.info.code == ErrorCode.INVALID_INPUT
